@@ -1,0 +1,74 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Lint + tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests scripts
+      - run: pytest --cov=qaapi --cov-report=term --cov-report=xml --junitxml=junit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-results, path: "junit.xml\ncoverage.xml" }
+
+  security:
+    name: Static security analysis + dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e . bandit==1.9.4 pip-audit==2.10.1
+      - name: Bandit (medium+ severity, medium+ confidence)
+        run: bandit -r src scripts -ll -ii
+      - name: Known-vulnerability audit of the resolved dependencies
+        run: pip-audit . --progress-spinner off
+
+  e2e:
+    name: End-to-end over HTTP (control plane, evidence node, regulator)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e .
+      - run: qaapi cp demo
+      - name: Start the control plane and the operator's evidence node
+        run: |
+          nohup qaapi cp serve --probe-seconds 5 > cp.log 2>&1 &
+          nohup qaapi node serve > node.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:8100/v1/public/keys >/dev/null && curl -sf localhost:8200/health >/dev/null && exit 0; sleep 1; done
+          cat cp.log node.log; exit 1
+      - name: Unannounced audit of the operator-hosted operation closes with no unexpected findings
+        run: |
+          qaapi regulator audit > audit.json
+          python -c "import json,sys;s=json.load(open('audit.json'))['statement'];print(s['findings']);sys.exit(0 if s['findings']==[] else 1)"
+      - name: Live query is served from the operator's node and every record verifies
+        run: |
+          qaapi regulator query --limit 10 > query.json
+          python -c "import json,sys;d=json.load(open('query.json'));print(d['count'],'records, verified:',d['verified']);sys.exit(0 if d['verified'] and d['count']==10 else 1)"
+      - name: Certificate verifies offline and is active
+        run: |
+          CID=$(qaapi regulator certificates | python -c "import json,sys;print([c for c in json.load(sys.stdin) if c['operator_org']=='riverside-health'][0]['certificate_id'])")
+          curl -sf "localhost:8100/v1/public/certificates/$CID" > cert.json
+          curl -sf localhost:8100/v1/public/keys | python -c "import json,sys;print(json.load(sys.stdin)[0]['public_pem'],end='')" > cp.pem
+          python scripts/verify_certificate.py cert.json --control-plane-key cp.pem
+      - if: always()
+        run: cat cp.log node.log

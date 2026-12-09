@@ -1,0 +1,1592 @@
+# Regulatory mapping for the control plane (src/aiqf/controlplane/mapping.py, assessment.py).
+#
+# Layers, each referring to the one above it:
+#   record_types   what an operator submits, and which fields each type carries (personal_data = keep out of grants)
+#   pathway_rules  checkable rules over records and the signed decision pathway (`refs` between records)
+#   frameworks     laws, regulations, standards and guidance, with jurisdiction, kind and status
+#   requirements   obligations -> the evidence types, pathway rules, integrity checks and freshness that support them
+#   industries     profiles: which frameworks an operation in that industry is assessed against by default
+#
+# These are illustrative engineering interpretations of the cited provisions, not legal or compliance advice. The
+# catalogue is broad but NOT exhaustive: national implementations, sector supervisors' own rules and contracts add
+# obligations. Deadlines are encoded as published at the time of writing and must be confirmed against the current
+# text before reliance (see `note` on each framework). A requirement is "met" only on evidence; the mapping never
+# asserts compliance by itself.
+
+# =============================================================================================== record types
+[record_types.policy_version]
+title = "Approved policy version (locked policy hash)"
+fields = ["policy_sha256", "locked_by", "locked_at", "policy_files"]
+
+[record_types.model_certificate]
+title = "Signed model certificate (artifact hash, release gate, fairness, validity)"
+fields = ["certificate_id", "model_version", "artifact_sha256", "gate_passed", "fairness_passed", "valid_from", "valid_until"]
+
+[record_types.validation_report]
+title = "Independent model / system validation"
+fields = ["validation_id", "model_version", "validator", "independent", "completed_at", "outcome", "limitations"]
+
+[record_types.decision_receipt]
+title = "Execution-time decision receipt from the T=0 gate"
+fields = ["receipt_id", "action", "outcome", "subject", "score", "decision", "human_review_required", "legal_effect",
+          "model_version", "certificate_id", "policy_sha256", "actor", "input_sha256", "gate_checks", "receipt_hash",
+          "receipt_signature"]
+personal_data = ["subject", "input_sha256"]
+
+[record_types.human_oversight]
+title = "Human review of a decision (approval / rejection / override with rationale)"
+fields = ["approval_id", "reviewer", "decision", "rationale", "decided_at"]
+personal_data = ["reviewer", "rationale"]
+
+[record_types.monitoring_report]
+title = "Post-deployment monitoring result (drift, performance, fairness, safety KPIs)"
+fields = ["metric", "value", "threshold", "status", "period"]
+
+[record_types.incident_report]
+title = "Incident, malfunction, breach or adverse-event report (regime = the reporting regime it falls under)"
+fields = ["incident_id", "regime", "severity", "detected_at", "reported_at", "description", "notified_authority"]
+
+[record_types.operational_log]
+title = "Operational event log entry"
+fields = ["event", "detail", "component"]
+
+[record_types.security_event]
+title = "Security event from monitoring (SIEM), with review"
+fields = ["event_id", "category", "detected_at", "reviewed_at", "reviewer", "escalated"]
+personal_data = ["reviewer"]
+
+[record_types.impact_assessment]
+title = "Risk / impact assessment (DPIA, FRIA, algorithmic impact assessment, HIPAA risk analysis, ISO 14971 file)"
+fields = ["assessment_id", "kind", "scope", "completed_at", "next_due", "outcome", "approved_by"]
+
+[record_types.bias_audit]
+title = "Bias / disparate-impact audit"
+fields = ["audit_id", "independent_auditor", "completed_at", "published", "impact_ratio_min", "result"]
+
+[record_types.transparency_notice]
+title = "Notice to affected persons or users (AI use, instructions for use, source attributes)"
+fields = ["notice_id", "audience", "channel", "published_at", "ai_disclosed"]
+
+[record_types.training_record]
+title = "Competence / AI literacy training of staff operating the system"
+fields = ["role", "course", "completed_at"]
+
+[record_types.change_record]
+title = "Controlled change (software, model, configuration, process) with validation and approval"
+fields = ["change_id", "system", "change_type", "validated", "validation_ref", "approved_by", "approved_at", "implemented_at"]
+
+[record_types.access_review]
+title = "Periodic user-access review"
+fields = ["review_id", "system", "completed_at", "reviewer", "exceptions", "exceptions_resolved"]
+
+[record_types.electronic_signature]
+title = "Electronic signature manifestation linked to a record (21 CFR 11.50 / 11.70)"
+fields = ["signer", "meaning", "signed_at", "record_ref", "two_component_auth"]
+personal_data = ["signer"]
+
+[record_types.capa_record]
+title = "Corrective and preventive action (8D / CAPA)"
+fields = ["capa_id", "source", "root_cause", "action", "status", "opened_at", "closed_at", "effectiveness_verified"]
+
+[record_types.calibration_record]
+title = "Calibration of a monitoring / measuring instrument"
+fields = ["instrument_id", "calibrated_at", "due_at", "result", "traceable_standard"]
+
+[record_types.supplier_evaluation]
+title = "Supplier / external provider evaluation"
+fields = ["supplier_id", "evaluated_at", "rating", "status", "scope"]
+
+[record_types.batch_record]
+title = "Production / batch record with review and release"
+fields = ["batch_id", "product", "deviations", "reviewed_by", "review_completed_at", "released", "released_by", "released_at"]
+
+[record_types.adverse_action_notice]
+title = "Adverse action notice to a credit applicant"
+fields = ["notice_id", "decided_at", "sent_at", "principal_reasons_provided", "channel"]
+
+[record_types.resilience_test]
+title = "Operational resilience / backup / recovery / penetration test"
+fields = ["test_id", "kind", "performed_at", "result", "findings_open"]
+
+[record_types.third_party_register]
+title = "Register entry for an ICT / outsourcing third-party provider"
+fields = ["provider_id", "service", "criticality", "assessed_at", "exit_plan"]
+
+[record_types.data_lineage]
+title = "Data lineage and reconciliation result for a critical dataset"
+fields = ["dataset", "source_systems", "reconciled", "reconciled_at", "accuracy_rate"]
+
+[record_types.software_update]
+title = "Software update to a deployed system / vehicle (UNECE R156, PCCP)"
+fields = ["update_id", "version", "validated", "approved_by", "deployed_at", "affects_type_approval", "within_pccp"]
+
+# =============================================================================================== pathway rules
+# ---- decision pathway
+[[pathway_rules]]
+id = "PW-1"
+title = "Every decision cites the certified model it executed under"
+applies_to = { record_type = "decision_receipt" }
+requires = { ref_type = "model_certificate", direction = "outbound" }
+
+[[pathway_rules]]
+id = "PW-2"
+title = "Every decision cites the locked policy version in force"
+applies_to = { record_type = "decision_receipt" }
+requires = { ref_type = "policy_version", direction = "outbound" }
+
+[[pathway_rules]]
+id = "PW-3"
+title = "Decisions routed to human review carry a recorded human decision"
+applies_to = { record_type = "decision_receipt", where = { human_review_required = true } }
+requires = { ref_type = "human_oversight", direction = "inbound" }
+
+[[pathway_rules]]
+id = "PW-ADV-LINK"
+title = "Declined credit decisions are followed by an adverse action notice"
+applies_to = { record_type = "decision_receipt", where = { decision = "decline" } }
+requires = { ref_type = "adverse_action_notice", direction = "inbound" }
+
+[[pathway_rules]]
+id = "PW-ADV-30D"
+title = "Adverse action notice sent within 30 days of the decision"
+applies_to = { record_type = "adverse_action_notice" }
+requires = { within_days = 30, from_field = "decided_at", to_field = "sent_at" }
+
+[[pathway_rules]]
+id = "PW-ADV-REASONS"
+title = "Adverse action notice states the principal reasons"
+applies_to = { record_type = "adverse_action_notice" }
+requires = { field = "principal_reasons_provided", equals = true }
+
+# ---- incident and breach reporting deadlines (regime selects the clock)
+[[pathway_rules]]
+id = "PW-4"
+title = "EU AI Act: serious incident reported within 15 days"
+applies_to = { record_type = "incident_report", where = { regime = "eu_ai_act_art73", severity = "serious" } }
+requires = { within_days = 15, from_field = "detected_at", to_field = "reported_at" }
+
+[[pathway_rules]]
+id = "INC-AIA-DEATH"
+title = "EU AI Act: incident involving a death reported within 10 days"
+applies_to = { record_type = "incident_report", where = { regime = "eu_ai_act_art73", severity = "death" } }
+requires = { within_days = 10, from_field = "detected_at", to_field = "reported_at" }
+
+[[pathway_rules]]
+id = "INC-AIA-WIDE"
+title = "EU AI Act: widespread infringement / critical-infrastructure incident reported within 2 days"
+applies_to = { record_type = "incident_report", where = { regime = "eu_ai_act_art73", severity = "widespread" } }
+requires = { within_days = 2, from_field = "detected_at", to_field = "reported_at" }
+
+[[pathway_rules]]
+id = "INC-GDPR-72H"
+title = "GDPR: personal data breach notified to the supervisory authority within 72 hours"
+applies_to = { record_type = "incident_report", where = { regime = "gdpr_art33" } }
+requires = { within_hours = 72, from_field = "detected_at", to_field = "reported_at" }
+
+[[pathway_rules]]
+id = "INC-NYDFS-72H"
+title = "NYDFS Part 500: cybersecurity incident notified within 72 hours"
+applies_to = { record_type = "incident_report", where = { regime = "nydfs_500_17" } }
+requires = { within_hours = 72, from_field = "detected_at", to_field = "reported_at" }
+
+[[pathway_rules]]
+id = "INC-DORA-24H"
+title = "DORA: initial notification of a major ICT incident within 24 hours of awareness"
+applies_to = { record_type = "incident_report", where = { regime = "dora_major" } }
+requires = { within_hours = 24, from_field = "detected_at", to_field = "reported_at" }
+
+[[pathway_rules]]
+id = "INC-NERC-1H"
+title = "NERC CIP-008: Reportable Cyber Security Incident reported to E-ISAC within 1 hour"
+applies_to = { record_type = "incident_report", where = { regime = "nerc_cip_008" } }
+requires = { within_hours = 1, from_field = "detected_at", to_field = "reported_at" }
+
+[[pathway_rules]]
+id = "INC-HIPAA-60D"
+title = "HIPAA: breach notification without unreasonable delay, at most 60 days after discovery"
+applies_to = { record_type = "incident_report", where = { regime = "hipaa_breach" } }
+requires = { within_days = 60, from_field = "detected_at", to_field = "reported_at" }
+
+[[pathway_rules]]
+id = "INC-MDR-15D"
+title = "EU MDR: serious incident reported within 15 days of awareness"
+applies_to = { record_type = "incident_report", where = { regime = "eu_mdr_art87", severity = "serious" } }
+requires = { within_days = 15, from_field = "detected_at", to_field = "reported_at" }
+
+[[pathway_rules]]
+id = "INC-MDR-DEATH"
+title = "EU MDR: death or unanticipated serious deterioration reported within 10 days"
+applies_to = { record_type = "incident_report", where = { regime = "eu_mdr_art87", severity = "death" } }
+requires = { within_days = 10, from_field = "detected_at", to_field = "reported_at" }
+
+[[pathway_rules]]
+id = "INC-MDR-THREAT"
+title = "EU MDR: serious public health threat reported within 2 days"
+applies_to = { record_type = "incident_report", where = { regime = "eu_mdr_art87", severity = "public_health_threat" } }
+requires = { within_days = 2, from_field = "detected_at", to_field = "reported_at" }
+
+[[pathway_rules]]
+id = "INC-FDA803-30D"
+title = "FDA 21 CFR 803: device-related death or serious injury reported within 30 calendar days"
+applies_to = { record_type = "incident_report", where = { regime = "fda_803" } }
+requires = { within_days = 30, from_field = "detected_at", to_field = "reported_at" }
+
+[[pathway_rules]]
+id = "INC-NHTSA-SGO"
+title = "NHTSA Standing General Order: reportable ADS/ADAS crash reported within the order's deadline (5 days encoded; confirm current amendment)"
+applies_to = { record_type = "incident_report", where = { regime = "nhtsa_sgo" } }
+requires = { within_days = 5, from_field = "detected_at", to_field = "reported_at" }
+
+[[pathway_rules]]
+id = "INC-CO-90D"
+title = "Colorado AI Act: algorithmic discrimination disclosed to the Attorney General within 90 days"
+applies_to = { record_type = "incident_report", where = { regime = "colorado_ai_discrimination" } }
+requires = { within_days = 90, from_field = "detected_at", to_field = "reported_at" }
+
+# ---- quality management
+[[pathway_rules]]
+id = "PW-CAPA-EFF"
+title = "CAPA closed only after its effectiveness was verified"
+applies_to = { record_type = "capa_record", where = { status = "closed" } }
+requires = { field = "effectiveness_verified", equals = true }
+
+[[pathway_rules]]
+id = "PW-CAPA-RC"
+title = "CAPA records a root cause and an action"
+applies_to = { record_type = "capa_record" }
+requires = { present = ["root_cause", "action"] }
+
+[[pathway_rules]]
+id = "PW-CHG-VAL"
+title = "Changes are validated before implementation"
+applies_to = { record_type = "change_record" }
+requires = { field = "validated", equals = true }
+
+[[pathway_rules]]
+id = "PW-CHG-APP"
+title = "Changes are approved, with approver and time recorded"
+applies_to = { record_type = "change_record" }
+requires = { present = ["approved_by", "approved_at"] }
+
+[[pathway_rules]]
+id = "PW-CAL"
+title = "Measuring equipment calibration passed"
+applies_to = { record_type = "calibration_record" }
+requires = { field = "result", equals = "pass" }
+
+[[pathway_rules]]
+id = "PW-CAL-TRACE"
+title = "Calibration is traceable to a measurement standard"
+applies_to = { record_type = "calibration_record" }
+requires = { present = ["traceable_standard"] }
+
+[[pathway_rules]]
+id = "PW-SUP"
+title = "Supplier evaluations record a rating and an approval status"
+applies_to = { record_type = "supplier_evaluation" }
+requires = { present = ["rating", "status", "evaluated_at"] }
+
+[[pathway_rules]]
+id = "PW-BATCH-REVIEW"
+title = "Released batches carry a completed production record review"
+applies_to = { record_type = "batch_record", where = { released = true } }
+requires = { present = ["reviewed_by", "review_completed_at"] }
+
+[[pathway_rules]]
+id = "PW-BATCH-ESIG"
+title = "Batch release is electronically signed"
+applies_to = { record_type = "batch_record", where = { released = true } }
+requires = { ref_type = "electronic_signature", direction = "inbound" }
+
+[[pathway_rules]]
+id = "PW-ESIG"
+title = "Electronic signatures show signer, meaning and time"
+applies_to = { record_type = "electronic_signature" }
+requires = { present = ["signer", "meaning", "signed_at"] }
+
+# ---- governance, access, security, resilience
+[[pathway_rules]]
+id = "PW-VAL-IND"
+title = "Model validation is performed independently of development"
+applies_to = { record_type = "validation_report" }
+requires = { field = "independent", equals = true }
+
+[[pathway_rules]]
+id = "PW-IA-APP"
+title = "Impact assessments are completed and approved"
+applies_to = { record_type = "impact_assessment" }
+requires = { present = ["completed_at", "approved_by"] }
+
+[[pathway_rules]]
+id = "PW-BIAS-PUB"
+title = "Bias audit results are published"
+applies_to = { record_type = "bias_audit" }
+requires = { field = "published", equals = true }
+
+[[pathway_rules]]
+id = "PW-BIAS-IND"
+title = "Bias audit performed by an independent auditor"
+applies_to = { record_type = "bias_audit" }
+requires = { present = ["independent_auditor"] }
+
+[[pathway_rules]]
+id = "PW-NOTICE"
+title = "Notices disclose that AI is used"
+applies_to = { record_type = "transparency_notice" }
+requires = { field = "ai_disclosed", equals = true }
+
+[[pathway_rules]]
+id = "PW-ACCESS"
+title = "Access review exceptions are resolved"
+applies_to = { record_type = "access_review" }
+requires = { field = "exceptions_resolved", equals = true }
+
+[[pathway_rules]]
+id = "PW-SEC-REVIEW"
+title = "Security events are reviewed"
+applies_to = { record_type = "security_event" }
+requires = { present = ["reviewed_at"] }
+
+[[pathway_rules]]
+id = "PW-RES"
+title = "Resilience and recovery tests pass"
+applies_to = { record_type = "resilience_test" }
+requires = { field = "result", equals = "pass" }
+
+[[pathway_rules]]
+id = "PW-TPR"
+title = "Critical third-party providers have an exit plan"
+applies_to = { record_type = "third_party_register", where = { criticality = "critical" } }
+requires = { field = "exit_plan", equals = true }
+
+[[pathway_rules]]
+id = "PW-LINEAGE"
+title = "Critical datasets reconcile to their sources"
+applies_to = { record_type = "data_lineage" }
+requires = { field = "reconciled", equals = true }
+
+[[pathway_rules]]
+id = "PW-SWUP-VAL"
+title = "Software updates are validated and approved before deployment"
+applies_to = { record_type = "software_update" }
+requires = { field = "validated", equals = true }
+
+[[pathway_rules]]
+id = "PW-SWUP-APP"
+title = "Software updates record their approver"
+applies_to = { record_type = "software_update" }
+requires = { present = ["approved_by"] }
+
+[[pathway_rules]]
+id = "PW-PCCP"
+title = "AI device modifications stay within the authorised predetermined change control plan"
+applies_to = { record_type = "software_update" }
+requires = { field = "within_pccp", equals = true }
+
+# =============================================================================================== frameworks
+# kind: law | regulation | standard | guidance | supervisory_guidance | framework ; status: in_force | phased | draft | voluntary
+# ---- AI and data protection (cross-sector)
+[frameworks.eu_ai_act]
+title = "EU AI Act (Regulation (EU) 2024/1689)"
+jurisdiction = "EU"
+kind = "regulation"
+status = "phased"
+note = "High-risk obligations phase in; confirm the applicable dates for the system's Annex I / Annex III category."
+
+[frameworks.iso_iec_42001]
+title = "ISO/IEC 42001:2023 AI management system"
+jurisdiction = "International"
+kind = "standard"
+status = "voluntary"
+
+[frameworks.iso_iec_23894]
+title = "ISO/IEC 23894:2023 AI risk management"
+jurisdiction = "International"
+kind = "standard"
+status = "voluntary"
+
+[frameworks.nist_ai_rmf]
+title = "NIST AI Risk Management Framework 1.0"
+jurisdiction = "US"
+kind = "framework"
+status = "voluntary"
+
+[frameworks.colorado_ai_act]
+title = "Colorado AI Act (SB 24-205), high-risk AI systems"
+jurisdiction = "US-CO"
+kind = "law"
+status = "phased"
+note = "Effective date was postponed; confirm before reliance."
+
+[frameworks.nyc_ll144]
+title = "NYC Local Law 144 (automated employment decision tools)"
+jurisdiction = "US-NYC"
+kind = "law"
+status = "in_force"
+
+[frameworks.gdpr]
+title = "GDPR (Regulation (EU) 2016/679)"
+jurisdiction = "EU"
+kind = "regulation"
+status = "in_force"
+
+# ---- healthcare and medical devices
+[frameworks.hipaa_security]
+title = "HIPAA Security Rule (45 CFR Part 164 Subpart C)"
+jurisdiction = "US"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.hipaa_breach]
+title = "HIPAA Breach Notification Rule (45 CFR 164.400-414)"
+jurisdiction = "US"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.onc_hti1]
+title = "ONC HTI-1: decision support interventions (45 CFR 170.315(b)(11))"
+jurisdiction = "US"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.fda_part11]
+title = "FDA 21 CFR Part 11 (electronic records, electronic signatures)"
+jurisdiction = "US"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.fda_qmsr]
+title = "FDA Quality Management System Regulation (21 CFR 820, incorporating ISO 13485:2016)"
+jurisdiction = "US"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.fda_803]
+title = "FDA Medical Device Reporting (21 CFR 803)"
+jurisdiction = "US"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.fda_ai_pccp]
+title = "FDA guidance: Predetermined Change Control Plans for AI-enabled device software functions"
+jurisdiction = "US"
+kind = "guidance"
+status = "in_force"
+
+[frameworks.eu_mdr]
+title = "EU Medical Device Regulation (EU) 2017/745"
+jurisdiction = "EU"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.iso_13485]
+title = "ISO 13485:2016 medical devices QMS"
+jurisdiction = "International"
+kind = "standard"
+status = "voluntary"
+
+[frameworks.iso_14971]
+title = "ISO 14971:2019 medical device risk management"
+jurisdiction = "International"
+kind = "standard"
+status = "voluntary"
+
+[frameworks.iec_62304]
+title = "IEC 62304 medical device software lifecycle"
+jurisdiction = "International"
+kind = "standard"
+status = "voluntary"
+
+# ---- financial services
+[frameworks.sr_11_7]
+title = "Federal Reserve SR 11-7 / OCC 2011-12 model risk management"
+jurisdiction = "US"
+kind = "supervisory_guidance"
+status = "in_force"
+
+[frameworks.sox_404]
+title = "Sarbanes-Oxley s.404 IT general controls"
+jurisdiction = "US"
+kind = "law"
+status = "in_force"
+
+[frameworks.pci_dss]
+title = "PCI DSS v4.0.1"
+jurisdiction = "International"
+kind = "standard"
+status = "in_force"
+
+[frameworks.bcbs_239]
+title = "BCBS 239 risk data aggregation and reporting"
+jurisdiction = "International"
+kind = "supervisory_guidance"
+status = "in_force"
+
+[frameworks.dora]
+title = "EU Digital Operational Resilience Act (Regulation (EU) 2022/2554)"
+jurisdiction = "EU"
+kind = "regulation"
+status = "in_force"
+note = "Reporting timelines are set in the RTS/ITS; 24 h from awareness is encoded for the initial notification."
+
+[frameworks.reg_b_ecoa]
+title = "ECOA / Regulation B (12 CFR 1002) and FCRA adverse action"
+jurisdiction = "US"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.nydfs_500]
+title = "NYDFS Cybersecurity Regulation (23 NYCRR 500)"
+jurisdiction = "US-NY"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.glba_safeguards]
+title = "GLBA Safeguards Rule (16 CFR 314)"
+jurisdiction = "US"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.sec_finra_records]
+title = "SEC Rule 17a-4 / FINRA Rules 3110 and 4511 (records and supervision)"
+jurisdiction = "US"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.mifid_ii_algo]
+title = "MiFID II Art. 17 and RTS 6 (Delegated Regulation (EU) 2017/589), algorithmic trading"
+jurisdiction = "EU"
+kind = "regulation"
+status = "in_force"
+
+# ---- manufacturing, pharma and industrial
+[frameworks.iso_9001]
+title = "ISO 9001:2015 quality management"
+jurisdiction = "International"
+kind = "standard"
+status = "voluntary"
+
+[frameworks.iatf_16949]
+title = "IATF 16949:2016 automotive QMS"
+jurisdiction = "International"
+kind = "standard"
+status = "voluntary"
+
+[frameworks.as9100d]
+title = "AS9100D aerospace QMS"
+jurisdiction = "International"
+kind = "standard"
+status = "voluntary"
+
+[frameworks.fda_cgmp_211]
+title = "FDA cGMP for finished pharmaceuticals (21 CFR 211)"
+jurisdiction = "US"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.eu_gmp_annex11]
+title = "EU GMP Annex 11 (computerised systems)"
+jurisdiction = "EU"
+kind = "guidance"
+status = "in_force"
+
+[frameworks.eu_gmp_annex22]
+title = "EU GMP Annex 22 (artificial intelligence)"
+jurisdiction = "EU"
+kind = "guidance"
+status = "draft"
+note = "Published for consultation; requirements may change."
+
+[frameworks.ich_q10]
+title = "ICH Q10 pharmaceutical quality system / ICH Q9(R1) quality risk management"
+jurisdiction = "International"
+kind = "guidance"
+status = "in_force"
+
+[frameworks.iec_62443]
+title = "ISA/IEC 62443 industrial automation and control systems security"
+jurisdiction = "International"
+kind = "standard"
+status = "voluntary"
+
+[frameworks.eu_machinery]
+title = "EU Machinery Regulation (EU) 2023/1230"
+jurisdiction = "EU"
+kind = "regulation"
+status = "phased"
+note = "Applies from 20 January 2027."
+
+[frameworks.iso_3691_4]
+title = "ISO 3691-4:2023 driverless industrial trucks and their systems"
+jurisdiction = "International"
+kind = "standard"
+status = "voluntary"
+
+[frameworks.iso_10218]
+title = "ISO 10218-1/-2:2025 industrial robot safety"
+jurisdiction = "International"
+kind = "standard"
+status = "voluntary"
+
+# ---- automotive and autonomous mobility
+[frameworks.unece_r155]
+title = "UN Regulation No. 155 (cyber security management system)"
+jurisdiction = "UNECE"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.unece_r156]
+title = "UN Regulation No. 156 (software update management system)"
+jurisdiction = "UNECE"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.eu_ads]
+title = "EU ADS type-approval (Implementing Regulation (EU) 2022/1426)"
+jurisdiction = "EU"
+kind = "regulation"
+status = "in_force"
+
+[frameworks.nhtsa_sgo]
+title = "NHTSA Standing General Order 2021-01 (ADS / Level 2 ADAS crash reporting)"
+jurisdiction = "US"
+kind = "regulation"
+status = "in_force"
+note = "Amended since issue; confirm the current reporting deadlines."
+
+[frameworks.iso_26262]
+title = "ISO 26262 road vehicles functional safety"
+jurisdiction = "International"
+kind = "standard"
+status = "voluntary"
+
+[frameworks.iso_21448]
+title = "ISO 21448 safety of the intended functionality (SOTIF)"
+jurisdiction = "International"
+kind = "standard"
+status = "voluntary"
+
+[frameworks.ul_4600]
+title = "ANSI/UL 4600 safety for the evaluation of autonomous products"
+jurisdiction = "US"
+kind = "standard"
+status = "voluntary"
+
+# ---- energy and utilities
+[frameworks.nerc_cip]
+title = "NERC CIP reliability standards (CIP-007, CIP-008, CIP-010)"
+jurisdiction = "US/CA"
+kind = "regulation"
+status = "in_force"
+
+# =============================================================================================== requirements
+# ---- EU AI Act
+[[requirements]]
+id = "EUAI-4"
+framework = "eu_ai_act"
+ref = "Art. 4"
+title = "AI literacy of staff operating the system"
+evidence = ["training_record"]
+max_age_days = 730
+
+[[requirements]]
+id = "EUAI-9"
+framework = "eu_ai_act"
+ref = "Art. 9"
+title = "Risk management system across the lifecycle"
+evidence = ["monitoring_report", "policy_version"]
+
+[[requirements]]
+id = "EUAI-10"
+framework = "eu_ai_act"
+ref = "Art. 10"
+title = "Data governance: training and input data are relevant, representative and examined for bias"
+evidence = ["data_lineage", "model_certificate"]
+rules = ["PW-LINEAGE"]
+
+[[requirements]]
+id = "EUAI-12"
+framework = "eu_ai_act"
+ref = "Art. 12, 19, 26(6)"
+title = "Automatic recording of events (logs), kept for the system's lifetime (at least six months)"
+evidence = ["decision_receipt", "operational_log"]
+checks = ["chain_integrity", "anchored"]
+
+[[requirements]]
+id = "EUAI-13"
+framework = "eu_ai_act"
+ref = "Art. 13, 26(11), 50"
+title = "Transparency to deployers and affected persons"
+evidence = ["transparency_notice"]
+rules = ["PW-NOTICE"]
+
+[[requirements]]
+id = "EUAI-14"
+framework = "eu_ai_act"
+ref = "Art. 14"
+title = "Human oversight is effective and recorded"
+evidence = ["decision_receipt", "human_oversight"]
+rules = ["PW-3"]
+
+[[requirements]]
+id = "EUAI-15"
+framework = "eu_ai_act"
+ref = "Art. 15"
+title = "Accuracy, robustness and cybersecurity are declared and maintained"
+evidence = ["model_certificate", "monitoring_report"]
+rules = ["PW-1"]
+
+[[requirements]]
+id = "EUAI-17"
+framework = "eu_ai_act"
+ref = "Art. 17"
+title = "Quality management system: change control, testing and validation"
+evidence = ["change_record", "policy_version"]
+rules = ["PW-CHG-VAL", "PW-CHG-APP", "PW-2"]
+
+[[requirements]]
+id = "EUAI-27"
+framework = "eu_ai_act"
+ref = "Art. 27"
+title = "Fundamental rights impact assessment before deployment (where required)"
+evidence = ["impact_assessment"]
+rules = ["PW-IA-APP"]
+
+[[requirements]]
+id = "EUAI-72"
+framework = "eu_ai_act"
+ref = "Art. 72"
+title = "Post-market monitoring"
+evidence = ["monitoring_report"]
+max_age_days = 120
+
+[[requirements]]
+id = "EUAI-73"
+framework = "eu_ai_act"
+ref = "Art. 73"
+title = "Serious incidents reported to market surveillance authorities within the deadline"
+evidence = ["incident_report"]
+rules = ["PW-4", "INC-AIA-DEATH", "INC-AIA-WIDE"]
+
+# ---- ISO/IEC 42001
+[[requirements]]
+id = "ISO42-6.1"
+framework = "iso_iec_42001"
+ref = "Clause 6.1.2, 6.1.4"
+title = "AI risk assessment and AI system impact assessment"
+evidence = ["impact_assessment"]
+rules = ["PW-IA-APP"]
+
+[[requirements]]
+id = "ISO42-8.4"
+framework = "iso_iec_42001"
+ref = "Clause 8.4 / A.6.2.8"
+title = "AI system operation is controlled and event logs are recorded"
+evidence = ["decision_receipt", "policy_version"]
+rules = ["PW-1", "PW-2"]
+checks = ["chain_integrity"]
+
+[[requirements]]
+id = "ISO42-9.1"
+framework = "iso_iec_42001"
+ref = "Clause 9.1"
+title = "Monitoring, measurement, analysis and evaluation"
+evidence = ["monitoring_report"]
+
+[[requirements]]
+id = "ISO42-10.2"
+framework = "iso_iec_42001"
+ref = "Clause 10.2"
+title = "Nonconformity and corrective action"
+evidence = ["incident_report"]
+rules = ["PW-4"]
+
+# ---- ISO/IEC 23894, NIST AI RMF
+[[requirements]]
+id = "ISO23894-6.4"
+framework = "iso_iec_23894"
+ref = "Clause 6.4-6.6"
+title = "AI risks are assessed, treated and monitored"
+evidence = ["impact_assessment", "monitoring_report"]
+
+[[requirements]]
+id = "NIST-GOV-1.4"
+framework = "nist_ai_rmf"
+ref = "GOVERN 1.4"
+title = "Risk management is established through transparent policies and controls"
+evidence = ["policy_version"]
+rules = ["PW-2"]
+
+[[requirements]]
+id = "NIST-MAP-5.1"
+framework = "nist_ai_rmf"
+ref = "MAP 5.1"
+title = "Likelihood and magnitude of impacts are identified and documented"
+evidence = ["impact_assessment"]
+
+[[requirements]]
+id = "NIST-MEAS-2.4"
+framework = "nist_ai_rmf"
+ref = "MEASURE 2.4"
+title = "Functionality and behaviour are monitored in production"
+evidence = ["monitoring_report", "decision_receipt"]
+
+[[requirements]]
+id = "NIST-MEAS-2.11"
+framework = "nist_ai_rmf"
+ref = "MEASURE 2.11"
+title = "Fairness and bias are evaluated"
+evidence = ["model_certificate", "monitoring_report"]
+
+[[requirements]]
+id = "NIST-MAN-2.4"
+framework = "nist_ai_rmf"
+ref = "MANAGE 2.4"
+title = "Mechanisms to supersede or deactivate AI systems, with human decisions recorded"
+evidence = ["human_oversight"]
+rules = ["PW-3"]
+
+[[requirements]]
+id = "NIST-MAN-4.3"
+framework = "nist_ai_rmf"
+ref = "MANAGE 4.3"
+title = "Incidents and errors are tracked and communicated"
+evidence = ["incident_report"]
+
+# ---- Colorado, NYC LL144, GDPR
+[[requirements]]
+id = "CO-IA"
+framework = "colorado_ai_act"
+ref = "s.6-1-1703(3)"
+title = "Deployer impact assessment, reviewed at least annually"
+evidence = ["impact_assessment"]
+rules = ["PW-IA-APP"]
+max_age_days = 365
+
+[[requirements]]
+id = "CO-NOTICE"
+framework = "colorado_ai_act"
+ref = "s.6-1-1703(4)"
+title = "Consumers are notified of the use of a high-risk AI system in consequential decisions"
+evidence = ["transparency_notice"]
+rules = ["PW-NOTICE"]
+
+[[requirements]]
+id = "CO-DISC"
+framework = "colorado_ai_act"
+ref = "s.6-1-1703(7)"
+title = "Discovered algorithmic discrimination disclosed to the Attorney General within 90 days"
+evidence = ["incident_report"]
+rules = ["INC-CO-90D"]
+
+[[requirements]]
+id = "LL144-AUDIT"
+framework = "nyc_ll144"
+ref = "Admin. Code s.20-871(a)"
+title = "Independent bias audit within one year before use, results published"
+evidence = ["bias_audit"]
+rules = ["PW-BIAS-PUB", "PW-BIAS-IND"]
+max_age_days = 365
+
+[[requirements]]
+id = "LL144-NOTICE"
+framework = "nyc_ll144"
+ref = "Admin. Code s.20-871(b)"
+title = "Candidates notified of the use of an automated employment decision tool"
+evidence = ["transparency_notice"]
+rules = ["PW-NOTICE"]
+
+[[requirements]]
+id = "GDPR-22"
+framework = "gdpr"
+ref = "Art. 22"
+title = "Automated decisions with legal effect: human intervention is available and exercised"
+evidence = ["decision_receipt", "human_oversight"]
+rules = ["PW-3"]
+
+[[requirements]]
+id = "GDPR-13"
+framework = "gdpr"
+ref = "Art. 13-14"
+title = "Information on automated decision-making is provided"
+evidence = ["transparency_notice"]
+rules = ["PW-NOTICE"]
+
+[[requirements]]
+id = "GDPR-32"
+framework = "gdpr"
+ref = "Art. 32"
+title = "Security of processing: integrity of records and monitoring"
+evidence = ["security_event"]
+rules = ["PW-SEC-REVIEW"]
+checks = ["chain_integrity"]
+
+[[requirements]]
+id = "GDPR-33"
+framework = "gdpr"
+ref = "Art. 33"
+title = "Personal data breaches notified within 72 hours"
+evidence = ["incident_report"]
+rules = ["INC-GDPR-72H"]
+
+[[requirements]]
+id = "GDPR-35"
+framework = "gdpr"
+ref = "Art. 35"
+title = "Data protection impact assessment for high-risk processing"
+evidence = ["impact_assessment"]
+rules = ["PW-IA-APP"]
+
+# ---- HIPAA, ONC
+[[requirements]]
+id = "HIPAA-308-RA"
+framework = "hipaa_security"
+ref = "164.308(a)(1)(ii)(A)"
+title = "Risk analysis"
+evidence = ["impact_assessment"]
+rules = ["PW-IA-APP"]
+max_age_days = 365
+
+[[requirements]]
+id = "HIPAA-308-REVIEW"
+framework = "hipaa_security"
+ref = "164.308(a)(1)(ii)(D)"
+title = "Information system activity review"
+evidence = ["security_event", "access_review"]
+rules = ["PW-SEC-REVIEW", "PW-ACCESS"]
+
+[[requirements]]
+id = "HIPAA-312-B"
+framework = "hipaa_security"
+ref = "164.312(b)"
+title = "Audit controls record and examine activity in systems containing ePHI"
+evidence = ["decision_receipt", "operational_log"]
+checks = ["chain_integrity", "anchored"]
+
+[[requirements]]
+id = "HIPAA-312-C"
+framework = "hipaa_security"
+ref = "164.312(c)(1)"
+title = "Integrity: ePHI is not improperly altered or destroyed"
+evidence = ["decision_receipt"]
+checks = ["chain_integrity"]
+
+[[requirements]]
+id = "HIPAA-BREACH"
+framework = "hipaa_breach"
+ref = "164.404, 164.408"
+title = "Breach notification within 60 days of discovery"
+evidence = ["incident_report"]
+rules = ["INC-HIPAA-60D"]
+
+[[requirements]]
+id = "HTI1-DSI"
+framework = "onc_hti1"
+ref = "170.315(b)(11)"
+title = "Decision support interventions: source attributes and risk management practices disclosed"
+evidence = ["transparency_notice", "impact_assessment"]
+rules = ["PW-NOTICE"]
+
+# ---- FDA Part 11, QMSR, 803, PCCP; EU MDR; ISO 13485 / 14971; IEC 62304
+[[requirements]]
+id = "P11-10E"
+framework = "fda_part11"
+ref = "11.10(e)"
+title = "Secure, computer-generated, time-stamped audit trails"
+evidence = ["operational_log", "decision_receipt"]
+checks = ["chain_integrity", "anchored"]
+
+[[requirements]]
+id = "P11-10A"
+framework = "fda_part11"
+ref = "11.10(a)"
+title = "System validation"
+evidence = ["change_record"]
+rules = ["PW-CHG-VAL"]
+
+[[requirements]]
+id = "P11-50"
+framework = "fda_part11"
+ref = "11.50, 11.70"
+title = "Signature manifestations, linked to their records"
+evidence = ["electronic_signature"]
+rules = ["PW-ESIG"]
+
+[[requirements]]
+id = "QMSR-CAPA"
+framework = "fda_qmsr"
+ref = "820 via ISO 13485 8.5.2-8.5.3"
+title = "Corrective and preventive action with verified effectiveness"
+evidence = ["capa_record"]
+rules = ["PW-CAPA-EFF", "PW-CAPA-RC"]
+
+[[requirements]]
+id = "QMSR-CHG"
+framework = "fda_qmsr"
+ref = "820 via ISO 13485 7.3.9"
+title = "Design changes are reviewed, verified, validated and approved"
+evidence = ["change_record"]
+rules = ["PW-CHG-VAL", "PW-CHG-APP"]
+
+[[requirements]]
+id = "MDR803"
+framework = "fda_803"
+ref = "803.50"
+title = "Reportable deaths and serious injuries reported within 30 days"
+evidence = ["incident_report"]
+rules = ["INC-FDA803-30D"]
+
+[[requirements]]
+id = "PCCP-MOD"
+framework = "fda_ai_pccp"
+ref = "PCCP guidance (Modification Protocol)"
+title = "Model modifications are implemented within the authorised PCCP, validated and approved"
+evidence = ["software_update"]
+rules = ["PW-PCCP", "PW-SWUP-VAL", "PW-SWUP-APP"]
+
+[[requirements]]
+id = "EUMDR-83"
+framework = "eu_mdr"
+ref = "Art. 83-84"
+title = "Post-market surveillance system"
+evidence = ["monitoring_report"]
+max_age_days = 365
+
+[[requirements]]
+id = "EUMDR-87"
+framework = "eu_mdr"
+ref = "Art. 87"
+title = "Serious incidents and field safety corrective actions reported within the deadlines"
+evidence = ["incident_report"]
+rules = ["INC-MDR-15D", "INC-MDR-DEATH", "INC-MDR-THREAT"]
+
+[[requirements]]
+id = "ISO13485-8.5"
+framework = "iso_13485"
+ref = "8.5.2-8.5.3"
+title = "Corrective and preventive action"
+evidence = ["capa_record"]
+rules = ["PW-CAPA-EFF", "PW-CAPA-RC"]
+
+[[requirements]]
+id = "ISO13485-7.5.6"
+framework = "iso_13485"
+ref = "7.5.6, 4.1.6"
+title = "Validation of processes and of software used in the QMS"
+evidence = ["change_record"]
+rules = ["PW-CHG-VAL"]
+
+[[requirements]]
+id = "ISO14971-RM"
+framework = "iso_14971"
+ref = "Clauses 5-10"
+title = "Risk management file maintained, with production and post-production information"
+evidence = ["impact_assessment", "monitoring_report"]
+rules = ["PW-IA-APP"]
+
+[[requirements]]
+id = "IEC62304-CHG"
+framework = "iec_62304"
+ref = "Clause 6, 8"
+title = "Software maintenance and configuration management"
+evidence = ["software_update", "change_record"]
+rules = ["PW-SWUP-VAL", "PW-CHG-APP"]
+
+# ---- finance
+[[requirements]]
+id = "SR117-VAL"
+framework = "sr_11_7"
+ref = "Section V (validation)"
+title = "Models in use are independently validated before use"
+evidence = ["model_certificate", "validation_report"]
+rules = ["PW-1", "PW-VAL-IND"]
+
+[[requirements]]
+id = "SR117-MON"
+framework = "sr_11_7"
+ref = "Section V (ongoing monitoring)"
+title = "Ongoing monitoring and outcomes analysis"
+evidence = ["monitoring_report"]
+max_age_days = 120
+
+[[requirements]]
+id = "SR117-GOV"
+framework = "sr_11_7"
+ref = "Section VI (governance)"
+title = "Policies, inventory and controls over model use"
+evidence = ["policy_version", "decision_receipt"]
+rules = ["PW-2"]
+
+[[requirements]]
+id = "SOX-CHG"
+framework = "sox_404"
+ref = "ITGC change management"
+title = "Changes to financially relevant systems are tested and approved"
+evidence = ["change_record"]
+rules = ["PW-CHG-VAL", "PW-CHG-APP"]
+
+[[requirements]]
+id = "SOX-ACCESS"
+framework = "sox_404"
+ref = "ITGC logical access"
+title = "Periodic access reviews with exceptions resolved"
+evidence = ["access_review"]
+rules = ["PW-ACCESS"]
+max_age_days = 120
+
+[[requirements]]
+id = "PCI-10"
+framework = "pci_dss"
+ref = "Req. 10.2-10.5"
+title = "Audit logs capture and protect activity; history retained"
+evidence = ["operational_log", "security_event"]
+rules = ["PW-SEC-REVIEW"]
+checks = ["chain_integrity", "anchored"]
+
+[[requirements]]
+id = "PCI-7"
+framework = "pci_dss"
+ref = "Req. 7.2.4"
+title = "User accounts and access privileges reviewed at least every six months"
+evidence = ["access_review"]
+rules = ["PW-ACCESS"]
+max_age_days = 183
+
+[[requirements]]
+id = "BCBS239-P3"
+framework = "bcbs_239"
+ref = "Principles 3-4"
+title = "Accuracy, integrity and completeness of risk data"
+evidence = ["data_lineage"]
+rules = ["PW-LINEAGE"]
+
+[[requirements]]
+id = "DORA-11"
+framework = "dora"
+ref = "Art. 11-12, 24-25"
+title = "Response, recovery and backup are tested"
+evidence = ["resilience_test"]
+rules = ["PW-RES"]
+max_age_days = 365
+
+[[requirements]]
+id = "DORA-17"
+framework = "dora"
+ref = "Art. 17, 19"
+title = "ICT incident management and major-incident reporting"
+evidence = ["incident_report"]
+rules = ["INC-DORA-24H"]
+
+[[requirements]]
+id = "DORA-28"
+framework = "dora"
+ref = "Art. 28"
+title = "Register of ICT third-party arrangements, with exit strategies for critical services"
+evidence = ["third_party_register"]
+rules = ["PW-TPR"]
+
+[[requirements]]
+id = "REGB-9"
+framework = "reg_b_ecoa"
+ref = "12 CFR 1002.9; FCRA s.615"
+title = "Adverse action notices sent within 30 days, with the principal reasons"
+evidence = ["adverse_action_notice", "decision_receipt"]
+rules = ["PW-ADV-LINK", "PW-ADV-30D", "PW-ADV-REASONS"]
+
+[[requirements]]
+id = "NYDFS-500.6"
+framework = "nydfs_500"
+ref = "500.6"
+title = "Audit trail to detect and respond to cybersecurity events"
+evidence = ["security_event", "operational_log"]
+checks = ["chain_integrity"]
+
+[[requirements]]
+id = "NYDFS-500.17"
+framework = "nydfs_500"
+ref = "500.17"
+title = "Cybersecurity incidents notified within 72 hours"
+evidence = ["incident_report"]
+rules = ["INC-NYDFS-72H"]
+
+[[requirements]]
+id = "GLBA-314.4"
+framework = "glba_safeguards"
+ref = "314.4(c)(8)"
+title = "Activity of authorised users is monitored and logged"
+evidence = ["security_event", "access_review"]
+rules = ["PW-SEC-REVIEW"]
+
+[[requirements]]
+id = "SEC-17A4"
+framework = "sec_finra_records"
+ref = "17a-4(f); FINRA 4511"
+title = "Records preserved in a non-rewriteable, verifiable form"
+evidence = ["decision_receipt"]
+checks = ["chain_integrity", "anchored"]
+
+[[requirements]]
+id = "FINRA-3110"
+framework = "sec_finra_records"
+ref = "FINRA 3110"
+title = "Supervisory review of activity is performed and recorded"
+evidence = ["human_oversight"]
+rules = ["PW-3"]
+
+[[requirements]]
+id = "RTS6-9"
+framework = "mifid_ii_algo"
+ref = "RTS 6 Art. 9; MiFID II Art. 17(1)"
+title = "Annual self-assessment and validation of algorithmic trading systems"
+evidence = ["validation_report"]
+rules = ["PW-VAL-IND"]
+max_age_days = 365
+
+[[requirements]]
+id = "RTS6-28"
+framework = "mifid_ii_algo"
+ref = "RTS 6 Art. 28; MiFID II Art. 17(2)"
+title = "Records of algorithmic orders and decisions kept and retrievable"
+evidence = ["decision_receipt"]
+checks = ["chain_integrity", "anchored"]
+
+# ---- manufacturing and pharma
+[[requirements]]
+id = "ISO9001-7.1.5"
+framework = "iso_9001"
+ref = "7.1.5"
+title = "Monitoring and measuring resources are calibrated and traceable"
+evidence = ["calibration_record"]
+rules = ["PW-CAL", "PW-CAL-TRACE"]
+
+[[requirements]]
+id = "ISO9001-8.4"
+framework = "iso_9001"
+ref = "8.4"
+title = "Control of externally provided processes, products and services"
+evidence = ["supplier_evaluation"]
+rules = ["PW-SUP"]
+
+[[requirements]]
+id = "ISO9001-8.5.6"
+framework = "iso_9001"
+ref = "8.5.6"
+title = "Control of changes in production and service provision"
+evidence = ["change_record"]
+rules = ["PW-CHG-APP"]
+
+[[requirements]]
+id = "ISO9001-9.1"
+framework = "iso_9001"
+ref = "9.1"
+title = "Monitoring, measurement, analysis and evaluation"
+evidence = ["monitoring_report"]
+
+[[requirements]]
+id = "ISO9001-10.2"
+framework = "iso_9001"
+ref = "10.2"
+title = "Nonconformity and corrective action, with effectiveness reviewed"
+evidence = ["capa_record"]
+rules = ["PW-CAPA-EFF", "PW-CAPA-RC"]
+
+[[requirements]]
+id = "IATF-7.1.5.2"
+framework = "iatf_16949"
+ref = "7.1.5.2.1"
+title = "Calibration/verification records"
+evidence = ["calibration_record"]
+rules = ["PW-CAL", "PW-CAL-TRACE"]
+
+[[requirements]]
+id = "IATF-8.4.2.4"
+framework = "iatf_16949"
+ref = "8.4.2.4"
+title = "Supplier monitoring"
+evidence = ["supplier_evaluation"]
+rules = ["PW-SUP"]
+max_age_days = 365
+
+[[requirements]]
+id = "IATF-10.2.3"
+framework = "iatf_16949"
+ref = "10.2.3"
+title = "Problem solving with root cause and verified effectiveness"
+evidence = ["capa_record"]
+rules = ["PW-CAPA-RC", "PW-CAPA-EFF"]
+
+[[requirements]]
+id = "AS9100-8.5.1"
+framework = "as9100d"
+ref = "8.5.1, 8.5.6"
+title = "Controlled production and configuration changes"
+evidence = ["change_record", "batch_record"]
+rules = ["PW-CHG-APP"]
+
+[[requirements]]
+id = "AS9100-10.2"
+framework = "as9100d"
+ref = "10.2"
+title = "Nonconformity and corrective action"
+evidence = ["capa_record"]
+rules = ["PW-CAPA-EFF"]
+
+[[requirements]]
+id = "CGMP-211.68"
+framework = "fda_cgmp_211"
+ref = "211.68"
+title = "Automatic and computerised equipment is checked and changes controlled"
+evidence = ["change_record", "calibration_record"]
+rules = ["PW-CHG-VAL", "PW-CAL"]
+
+[[requirements]]
+id = "CGMP-211.192"
+framework = "fda_cgmp_211"
+ref = "211.192, 211.22"
+title = "Production records reviewed and approved before batch release"
+evidence = ["batch_record"]
+rules = ["PW-BATCH-REVIEW", "PW-BATCH-ESIG"]
+
+[[requirements]]
+id = "CGMP-211.180"
+framework = "fda_cgmp_211"
+ref = "211.180"
+title = "Records retained and available for inspection"
+evidence = ["batch_record"]
+checks = ["chain_integrity", "anchored"]
+
+[[requirements]]
+id = "A11-9"
+framework = "eu_gmp_annex11"
+ref = "Section 9 (audit trails)"
+title = "GMP-relevant changes and deletions are recorded in an audit trail"
+evidence = ["operational_log", "change_record"]
+checks = ["chain_integrity"]
+
+[[requirements]]
+id = "A11-10"
+framework = "eu_gmp_annex11"
+ref = "Section 4, 10 (validation, change management)"
+title = "Computerised systems are validated and changes controlled"
+evidence = ["change_record"]
+rules = ["PW-CHG-VAL", "PW-CHG-APP"]
+
+[[requirements]]
+id = "A11-14"
+framework = "eu_gmp_annex11"
+ref = "Section 14-15 (e-signature, batch release)"
+title = "Electronic signatures and batch certification are controlled"
+evidence = ["electronic_signature", "batch_record"]
+rules = ["PW-ESIG", "PW-BATCH-ESIG"]
+
+[[requirements]]
+id = "A22-VAL"
+framework = "eu_gmp_annex22"
+ref = "Draft (model testing, performance, oversight)"
+title = "AI models in GMP use are validated with defined acceptance criteria and human review"
+evidence = ["validation_report", "human_oversight", "monitoring_report"]
+rules = ["PW-VAL-IND", "PW-3"]
+
+[[requirements]]
+id = "Q10-CAPA"
+framework = "ich_q10"
+ref = "Q10 3.2.2; Q9(R1)"
+title = "CAPA system and quality risk management"
+evidence = ["capa_record", "impact_assessment"]
+rules = ["PW-CAPA-EFF"]
+
+[[requirements]]
+id = "62443-SR2.8"
+framework = "iec_62443"
+ref = "62443-3-3 SR 2.8, SR 6.1"
+title = "Auditable events are generated and reviewed"
+evidence = ["security_event", "operational_log"]
+rules = ["PW-SEC-REVIEW"]
+checks = ["chain_integrity"]
+
+[[requirements]]
+id = "62443-SR1"
+framework = "iec_62443"
+ref = "62443-3-3 FR 1-2"
+title = "Access to control systems is reviewed"
+evidence = ["access_review"]
+rules = ["PW-ACCESS"]
+
+[[requirements]]
+id = "MACH-AUTON"
+framework = "eu_machinery"
+ref = "Annex III 1.1.6, 1.2.1, 3.2.4"
+title = "Autonomous / self-evolving machinery: safety functions, supervision and logging of decisions"
+evidence = ["decision_receipt", "operational_log", "human_oversight"]
+rules = ["PW-1", "PW-3"]
+checks = ["chain_integrity"]
+
+[[requirements]]
+id = "MACH-CHG"
+framework = "eu_machinery"
+ref = "Annex III 1.1.9"
+title = "Software updates to safety functions are controlled and recorded"
+evidence = ["software_update"]
+rules = ["PW-SWUP-VAL"]
+
+[[requirements]]
+id = "ISO3691-4-VER"
+framework = "iso_3691_4"
+ref = "Clauses 4-5"
+title = "Driverless truck safety functions verified; operation monitored"
+evidence = ["validation_report", "monitoring_report"]
+
+[[requirements]]
+id = "ISO3691-4-INC"
+framework = "iso_3691_4"
+ref = "Clause 6 (information for use)"
+title = "Near misses and incidents recorded and reviewed"
+evidence = ["incident_report", "operational_log"]
+
+[[requirements]]
+id = "ISO10218-VAL"
+framework = "iso_10218"
+ref = "Part 2, verification and validation"
+title = "Robot system safety functions verified and changes controlled"
+evidence = ["validation_report", "change_record"]
+rules = ["PW-CHG-VAL"]
+
+# ---- automotive and autonomous mobility
+[[requirements]]
+id = "R155-MON"
+framework = "unece_r155"
+ref = "7.2.2.2 (monitoring, detection, response)"
+title = "Cyber attacks are monitored, detected and responded to across the fleet"
+evidence = ["security_event"]
+rules = ["PW-SEC-REVIEW"]
+
+[[requirements]]
+id = "R156-SUMS"
+framework = "unece_r156"
+ref = "7.1 (software update management system)"
+title = "Software updates are validated, approved and recorded per vehicle type"
+evidence = ["software_update"]
+rules = ["PW-SWUP-VAL", "PW-SWUP-APP"]
+checks = ["chain_integrity"]
+
+[[requirements]]
+id = "ADS-DSSAD"
+framework = "eu_ads"
+ref = "Annex II (data storage system for automated driving)"
+title = "ADS events and decisions are recorded and retrievable"
+evidence = ["decision_receipt", "operational_log"]
+checks = ["chain_integrity", "anchored"]
+
+[[requirements]]
+id = "ADS-ISMR"
+framework = "eu_ads"
+ref = "Annex II (in-service monitoring and reporting)"
+title = "In-service monitoring and occurrence reporting"
+evidence = ["monitoring_report", "incident_report"]
+
+[[requirements]]
+id = "SGO-REPORT"
+framework = "nhtsa_sgo"
+ref = "Standing General Order 2021-01 (as amended)"
+title = "Reportable crashes reported within the order's deadline"
+evidence = ["incident_report"]
+rules = ["INC-NHTSA-SGO"]
+
+[[requirements]]
+id = "ISO26262-CHG"
+framework = "iso_26262"
+ref = "Part 8 Clause 8 (change management)"
+title = "Changes to safety-related items are analysed, verified and approved"
+evidence = ["change_record"]
+rules = ["PW-CHG-VAL", "PW-CHG-APP"]
+
+[[requirements]]
+id = "SOTIF-FIELD"
+framework = "iso_21448"
+ref = "Clause 13 (operation phase activities)"
+title = "Field monitoring of triggering conditions and functional insufficiencies"
+evidence = ["monitoring_report", "incident_report"]
+
+[[requirements]]
+id = "UL4600-SPI"
+framework = "ul_4600"
+ref = "Clause 16 (safety performance indicators)"
+title = "Safety performance indicators are monitored and acted on"
+evidence = ["monitoring_report", "capa_record"]
+rules = ["PW-CAPA-EFF"]
+
+# ---- energy
+[[requirements]]
+id = "CIP007-R4"
+framework = "nerc_cip"
+ref = "CIP-007-6 R4"
+title = "Security event monitoring, logging and review"
+evidence = ["security_event"]
+rules = ["PW-SEC-REVIEW"]
+checks = ["chain_integrity"]
+
+[[requirements]]
+id = "CIP008-R4"
+framework = "nerc_cip"
+ref = "CIP-008-6 R4"
+title = "Reportable Cyber Security Incidents notified to E-ISAC within 1 hour"
+evidence = ["incident_report"]
+rules = ["INC-NERC-1H"]
+
+[[requirements]]
+id = "CIP010-R1"
+framework = "nerc_cip"
+ref = "CIP-010-4 R1"
+title = "Configuration change management with baseline updates and testing"
+evidence = ["change_record"]
+rules = ["PW-CHG-VAL", "PW-CHG-APP"]
+
+# =============================================================================================== industry profiles
+[industries.ai_systems]
+title = "AI systems (any sector)"
+frameworks = ["eu_ai_act", "iso_iec_42001", "iso_iec_23894", "nist_ai_rmf", "gdpr"]
+
+[industries.healthcare]
+title = "Healthcare delivery and clinical AI"
+frameworks = ["hipaa_security", "hipaa_breach", "onc_hti1", "gdpr", "eu_ai_act", "iso_iec_42001", "nist_ai_rmf"]
+record_types = ["decision_receipt", "human_oversight", "impact_assessment", "security_event", "access_review", "incident_report", "transparency_notice"]
+
+[industries.medical_devices]
+title = "Medical devices and software as a medical device (incl. AI-enabled)"
+frameworks = ["fda_qmsr", "fda_part11", "fda_803", "fda_ai_pccp", "eu_mdr", "iso_13485", "iso_14971", "iec_62304", "eu_ai_act"]
+record_types = ["capa_record", "change_record", "software_update", "incident_report", "monitoring_report", "electronic_signature"]
+
+[industries.finance]
+title = "Banking, payments, credit and capital markets"
+frameworks = ["sr_11_7", "sox_404", "pci_dss", "bcbs_239", "dora", "reg_b_ecoa", "nydfs_500", "glba_safeguards", "sec_finra_records", "mifid_ii_algo", "gdpr", "eu_ai_act", "colorado_ai_act", "nist_ai_rmf"]
+record_types = ["decision_receipt", "human_oversight", "model_certificate", "validation_report", "adverse_action_notice", "access_review", "change_record", "resilience_test", "third_party_register", "data_lineage"]
+
+[industries.manufacturing]
+title = "Manufacturing and industrial quality"
+frameworks = ["iso_9001", "iatf_16949", "as9100d", "iec_62443", "eu_machinery", "eu_ai_act", "iso_iec_42001"]
+record_types = ["calibration_record", "capa_record", "supplier_evaluation", "change_record", "batch_record", "monitoring_report"]
+
+[industries.pharma_life_sciences]
+title = "Pharmaceuticals and life sciences (GxP)"
+frameworks = ["fda_cgmp_211", "fda_part11", "eu_gmp_annex11", "eu_gmp_annex22", "ich_q10", "gdpr", "eu_ai_act"]
+record_types = ["batch_record", "electronic_signature", "change_record", "calibration_record", "capa_record", "validation_report"]
+
+[industries.automotive_mobility]
+title = "Automotive and autonomous mobility"
+frameworks = ["unece_r155", "unece_r156", "eu_ads", "nhtsa_sgo", "iso_26262", "iso_21448", "ul_4600", "eu_ai_act"]
+record_types = ["decision_receipt", "software_update", "security_event", "incident_report", "monitoring_report", "change_record"]
+
+[industries.logistics_robotics]
+title = "Logistics, warehousing and autonomous robotics"
+frameworks = ["eu_machinery", "iso_3691_4", "iso_10218", "iec_62443", "eu_ai_act", "iso_iec_42001"]
+record_types = ["decision_receipt", "human_oversight", "validation_report", "software_update", "incident_report", "operational_log"]
+
+[industries.energy_utilities]
+title = "Energy and utilities (critical infrastructure)"
+frameworks = ["nerc_cip", "iec_62443", "eu_ai_act", "nist_ai_rmf"]
+record_types = ["security_event", "incident_report", "change_record", "access_review", "operational_log"]
+
+[industries.employment]
+title = "Employment and HR decision tools"
+frameworks = ["nyc_ll144", "colorado_ai_act", "gdpr", "eu_ai_act"]
+record_types = ["bias_audit", "transparency_notice", "decision_receipt", "human_oversight", "impact_assessment"]

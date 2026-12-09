@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Regulatory Control Plane</title>
+<style>
+:root { color-scheme: light; --page:#f6f7f9; --surface:#fff; --ink:#191919; --ink-2:#5f6368; --line:#e7e7e7; --accent:#257de0; --good:#006c10; --bad:#c62f30; --warn:#8a5a00; --good-bg:#e9f5ea; --bad-bg:#fbeaea; --warn-bg:#fdf3df; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink-2:#9c9c9c; --line:#303030; --accent:#338ced; --good:#53c556; --bad:#eb6263; --warn:#e0b050; --good-bg:#132a14; --bad-bg:#2f1414; --warn-bg:#2b230f; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--page); color:var(--ink); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width: 1180px; margin: 0 auto; padding: 24px 16px; }
+h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 16px; margin: 0 0 8px; }
+.sub { color: var(--ink-2); margin: 0 0 16px; max-width: 80ch; }
+.bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px; }
+input, button, select { font:inherit; color:inherit; background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
+button { cursor:pointer; } button:disabled { opacity:.45; cursor:not-allowed; } button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+nav { display:flex; gap:4px; border-bottom:1px solid var(--line); margin: 8px 0 16px; flex-wrap: wrap; }
+nav button { border:none; border-bottom:2px solid transparent; border-radius:0; background:none; padding:8px 12px; color:var(--ink-2); }
+nav button.on { color:var(--ink); border-bottom-color:var(--accent); font-weight:600; }
+.card { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:12px; overflow-x:auto; }
+table { border-collapse: collapse; width: 100%; } th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; color: var(--ink-2); font-weight: 600; }
+.badge { display:inline-block; font-size:12px; font-weight:600; border-radius:999px; padding:1px 9px; white-space: nowrap; }
+.ok { color: var(--good); background: var(--good-bg); } .no { color: var(--bad); background: var(--bad-bg); } .warn { color: var(--warn); background: var(--warn-bg); }
+.info { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.neutral { color: var(--ink-2); background: color-mix(in srgb, var(--ink-2) 12%, transparent); }
+.mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.muted { color: var(--ink-2); }
+.kpis { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.kpi { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:12px; }
+.kpi b { display:block; font-size: 24px; } .kpi span { color: var(--ink-2); font-size: 12px; }
+tr.pick { cursor: pointer; } tr.pick:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.grid { display:grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); gap:12px; }
+@media (max-width: 860px) { .grid { grid-template-columns: minmax(0,1fr); } }
+.msg { padding:8px 12px; border-radius:6px; margin-bottom:12px; border:1px solid var(--line); color: var(--bad); }
+.hidden { display:none; }
+.node { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:8px; }
+.node.withheld { border-style: dashed; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Regulatory control plane</h1>
+  <p class="sub">Live, selectively disclosed access to the signed evidence of autonomous operations. Every disclosure carries a proof checkable against the operator's public key, and every access is written to a signed log the operator can read. No data is embedded in this page.</p>
+  <div class="bar">
+    <label>API key <input id="key" type="password" autocomplete="off" aria-label="API key" size="28"></label>
+    <button id="connect" class="primary">Connect</button>
+    <span id="who" class="muted"></span>
+  </div>
+  <div id="msg" role="status"></div>
+  <div id="app" class="hidden">
+    <div class="bar" id="grantbar">
+      <label>Grant <select id="grant" aria-label="Grant"></select></label>
+      <label id="opwrap" class="hidden">Operation <select id="op" aria-label="Operation"></select></label>
+      <span id="grantinfo" class="muted"></span>
+    </div>
+    <nav id="tabs">
+      <button data-t="compliance" class="on">Compliance</button>
+      <button data-t="cert">Certification</button>
+      <button data-t="audit" data-reg>Random audit</button>
+      <button data-t="query" data-reg>Live query &amp; trace</button>
+      <button data-t="registry">Registry</button>
+      <button data-t="map">Regulatory map</button>
+      <button data-t="log">Access log</button>
+    </nav>
+    <section id="t-compliance"></section>
+    <section id="t-audit" class="hidden">
+      <div class="card">
+        <h2>Unannounced random audit</h2>
+        <p class="muted">The sample is fixed by your nonce and the control plane's deterministic signature over the frozen evidence population: neither you nor the operator can choose which records are drawn, and anyone can recompute the draw from the signed report.</p>
+        <div class="bar"><label>Sample size <input id="n" type="number" value="25" min="1" max="200" style="width:80px"></label>
+          <label>Nonce <input id="nonce" class="mono" size="36"></label><button id="newnonce">New nonce</button>
+          <button id="runaudit" class="primary">Run audit now</button></div>
+      </div>
+      <div id="auditout"></div>
+    </section>
+    <section id="t-query" class="hidden">
+      <div class="card">
+        <div class="bar"><label>Record type <select id="rtype"></select></label>
+          <label>Filter field <input id="wf" placeholder="e.g. human_review_required" size="22"></label>
+          <label>equals <input id="wv" placeholder="true" size="10"></label>
+          <label>Limit <input id="lim" type="number" value="50" min="1" max="500" style="width:70px"></label>
+          <button id="runq" class="primary">Query</button></div>
+      </div>
+      <div class="grid"><div class="card" id="qout"><p class="muted">No query yet.</p></div><div class="card" id="trace"><p class="muted">Select a record to trace its decision pathway.</p></div></div>
+    </section>
+    <section id="t-cert" class="hidden"></section>
+    <section id="t-registry" class="hidden"></section>
+    <section id="t-map" class="hidden"></section>
+    <section id="t-log" class="hidden"></section>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const STATUS = { met: "ok", pass: "ok", no_findings: "ok", released: "ok", not_met: "no", fail: "no", findings: "no", refused: "no", partial: "warn", indeterminate: "warn", not_disclosed: "neutral", not_in_grant: "neutral", not_applicable: "neutral", attested: "warn", verified: "ok", pending_disclosure: "warn", awaiting_disclosure: "warn", covered: "ok", not_covered: "no", sealed: "neutral", operator: "warn", control_plane: "neutral", active: "ok", suspended: "warn", revoked: "no", expired: "no", superseded: "neutral", compliant: "ok", audit_ready: "info", passed: "ok", failed: "no", open: "no" };
+const badge = (s) => `<span class="badge ${STATUS[s] || "neutral"}">${esc(String(s).replaceAll("_", " "))}</span>`;
+let me = null, grants = [], mapping = null;
+async function api(path, body) {
+  const opt = { headers: { "X-API-Key": $("key").value } };
+  if (body !== undefined) { opt.method = "POST"; opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
+  const r = await fetch(path, opt);
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`${r.status}: ${typeof out.detail === "string" ? out.detail : JSON.stringify(out.detail)}`);
+  return out;
+}
+const guard = (fn) => async (...a) => { $("msg").innerHTML = ""; try { await fn(...a); } catch (e) { $("msg").innerHTML = `<div class="msg">${esc(e.message)}</div>`; } };
+const grant = () => grants.find((g) => g.grant_id === $("grant").value);
+function tab(t) {
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
+  document.querySelectorAll("section").forEach((s) => s.classList.toggle("hidden", s.id !== `t-${t}`));
+  ({ compliance: loadCompliance, cert: loadCert, registry: loadRegistry, log: loadLog, map: loadMap })[t]?.();
+}
+$("connect").onclick = guard(async () => {
+  me = await api("/v1/whoami");
+  mapping = await api("/v1/mapping");
+  $("who").textContent = `${me.actor} · ${me.role} · ${me.org_id}`;
+  const reg = me.kind === "regulator";
+  document.querySelectorAll("[data-reg]").forEach((b) => b.classList.toggle("hidden", !reg));
+  grants = me.kind === "control_plane" ? [] : await api("/v1/grants");
+  $("grant").innerHTML = grants.map((g) => `<option value="${esc(g.grant_id)}">${esc(g.grant_id)} — ${esc(g.operation_id)}${g.revoked_at ? " (revoked)" : ""}</option>`).join("");
+  $("opwrap").classList.toggle("hidden", reg);
+  $("grant").parentElement.classList.toggle("hidden", !reg);
+  if (!reg) { const ops = (await api("/v1/registry/operations")).filter((o) => o.org_id === me.org_id); $("op").innerHTML = ops.map((o) => `<option>${esc(o.operation_id)}</option>`).join(""); }
+  $("app").classList.remove("hidden");
+  onGrant(); tab("compliance");
+});
+function onGrant() {
+  const g = grant();
+  $("grantinfo").textContent = g && me.kind === "regulator" ? `${g.terms.purpose} · basis: ${g.terms.legal_basis}` : "";
+  $("rtype").innerHTML = g ? Object.keys(g.terms.scope).map((t) => `<option>${esc(t)}</option>`).join("") : "";
+  if (g && "decision_receipt" in g.terms.scope) $("rtype").value = "decision_receipt";
+}
+$("grant").onchange = () => { onGrant(); tab("compliance"); };
+$("op").onchange = () => tab("compliance");
+document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => tab(b.dataset.t)));
+const loadCompliance = guard(async () => {
+  const reg = me.kind === "regulator";
+  if (reg && !grant()) { $("t-compliance").innerHTML = `<p class="muted">No grant has been issued to your organisation.</p>`; return; }
+  const op = reg ? grant().operation_id : $("op").value;
+  if (!op) { $("t-compliance").innerHTML = `<p class="muted">No operation.</p>`; return; }
+  const c = await api(`/v1/operations/${encodeURIComponent(op)}/compliance${reg ? `?grant_id=${encodeURIComponent(grant().grant_id)}` : ""}`);
+  const s = c.summary, hosted = c.custody === "operator";
+  const cov = reg ? await api(`/v1/grants/${encodeURIComponent(grant().grant_id)}/coverage`) : null;
+  $("t-compliance").innerHTML = `<div class="kpis">${["met", "partial", "not_met", "not_disclosed", ...(hosted ? ["pending_disclosure"] : [])].map((k) => `<div class="kpi"><b>${s[k] || 0}</b><span>${k.replaceAll("_", " ")}</span></div>`).join("")}
+    <div class="kpi"><b>${c.integrity.valid ? "valid" : "BROKEN"}</b><span>evidence chain · ${c.integrity.records} records</span></div></div>
+    <div class="card"><h2>${esc(op)} — ${c.view} view ${badge(c.custody)}</h2>
+    <p class="muted">Industries: ${(c.industries || []).map((i) => esc(mapping.industries[i]?.title || i)).join(", ") || "—"} · frameworks: ${c.frameworks.map((f) => esc(mapping.frameworks[f]?.title || f)).join("; ")}</p>
+    ${hosted ? HOSTED_NOTE : ""}<table><thead><tr><th>Requirement</th><th>Framework</th><th>Status</th><th>Evidence</th><th>Pathway rules</th><th>Problems</th></tr></thead><tbody>
+    ${c.requirements.map((r) => `<tr><td><b>${esc(r.id)}</b> ${esc(r.ref)}<br><span class="muted">${esc(r.title)}</span></td><td>${esc(mapping.frameworks[r.framework]?.title || r.framework)}</td><td>${badge(r.status)}</td>
+      <td>${Object.entries(r.evidence).map(([k, v]) => `${esc(k)}: ${typeof v === "number" ? v : badge(v)}`).join("<br>")}</td>
+      <td>${Object.entries(r.rules).map(([k, v]) => `${esc(k)} ${badge(v.result)}${v.basis && v.result !== "pending_disclosure" ? " " + v.basis.map(badge).join(" ") : ""}`).join("<br>") || "—"}</td>
+      <td>${r.problems.map(esc).join("<br>") || "—"}</td></tr>`).join("")}</tbody></table>
+    <p class="muted">${esc(c.disclaimer)} “verified”: you can check the result from disclosed fields; “attested”: evaluated by the control plane on fields withheld from you.${hosted ? " “pending disclosure”: needs content the control plane does not hold." : ""}</p></div>
+    ${cov ? `<div class="card"><h2>What your grant lets you assess</h2><p class="muted">${Object.entries(cov.summary).map(([k, v]) => `${v} ${esc(k.replaceAll("_", " "))}`).join(" · ")}</p>
+      <table><thead><tr><th>Requirement</th><th>Coverage</th><th>Missing from the grant</th></tr></thead><tbody>${cov.requirements.map((r) => `<tr><td><b>${esc(r.id)}</b> <span class="muted">${esc(r.title)}</span></td><td>${badge(r.status)}</td>
+      <td class="muted">${[...r.missing_record_types.map((t) => `record type ${esc(t)}`), ...Object.entries(r.missing_fields).map(([t, f]) => `${esc(t)}: ${f.map(esc).join(", ")}`)].join("<br>") || "—"}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+});
+const HOSTED_NOTE = `<p class="muted">Operator custody: the control plane holds only the signed seals of this operation. Content stays on the operator's evidence node and is released to you against a single-use token that only your registered signing key can redeem. A browser has no such key: run <span class="mono">qaapi regulator query | trace | audit | compliance</span> to redeem, verify every disclosure against these seals and file signed findings.</p>`;
+const nonce = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+$("nonce").value = nonce();
+$("newnonce").onclick = () => ($("nonce").value = nonce());
+$("runaudit").onclick = guard(async () => {
+  const a = await api("/v1/audits", { grant_id: grant().grant_id, nonce: $("nonce").value, sample_size: +$("n").value });
+  const r = a.statement;
+  const v = await api(`/v1/audits/${r.audit_id}/verify`);
+  $("nonce").value = nonce();
+  $("auditout").innerHTML = `<div class="kpis"><div class="kpi"><b>${badge(r.results.outcome)}</b><span>${esc(r.audit_id)}</span></div>
+    <div class="kpi"><b>${r.results.sampled} / ${r.population.length}</b><span>sampled / population</span></div>
+    <div class="kpi"><b>${r.results.proofs_valid ?? "—"}</b><span>${r.custody === "operator" ? `sealed · ${r.results.rules_pending_disclosure} rule checks await the operator's node` : "disclosure proofs valid"}</span></div>
+    <div class="kpi"><b>${r.results.findings}</b><span>findings</span></div>
+    <div class="kpi"><b>${v.valid ? "reproducible" : "INVALID"}</b><span>sample re-derived from signed seed</span></div></div>
+    ${r.custody === "operator" ? `<div class="card">${HOSTED_NOTE}<p class="mono">qaapi regulator audit --grant ${esc(r.grant_id)}</p></div>` : ""}
+    <div class="card"><h2>Findings</h2>${r.findings.length ? `<table><thead><tr><th>Record</th><th>Rule</th><th>Detail</th><th>Basis</th></tr></thead><tbody>${r.findings.map((f) => `<tr><td class="mono">${esc(f.record_id)}</td><td>${esc(f.rule)} ${esc(f.title)}</td><td>${esc(f.detail)}</td><td>${badge(f.basis)}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">No findings in this sample.</p>`}</div>
+    <div class="card"><h2>Sample</h2><table><thead><tr><th>Record</th><th>Proof</th><th>Rules</th><th>Pathway</th></tr></thead><tbody>${a.samples.map((s) => `<tr><td class="mono">${esc(s.record_id)}</td><td>${s.seal ? badge("sealed") : badge(s.proof_valid ? "verified" : "fail")}</td><td>${s.rules.map((x) => `${esc(x.rule)} ${badge(x.result)}`).join(" ")}</td><td class="muted">cites ${s.pathway.cites.map((x) => esc(x.record_type)).join(", ") || "—"}; cited by ${s.pathway.cited_by.map((x) => esc(x.record_type)).join(", ") || "—"}</td></tr>`).join("")}</tbody></table></div>
+    <div class="card"><h2>Signed report</h2><p class="mono">report hash ${esc(a.statement_hash)} · key ${esc(a.key_id)} · evidence head ${esc(r.checkpoint.statement.head)} (seq ${r.checkpoint.statement.seq})</p></div>`;
+});
+$("runq").onclick = guard(async () => {
+  const where = {};
+  if ($("wf").value) { let v = $("wv").value; try { v = JSON.parse(v); } catch {} where[$("wf").value] = v; }
+  const q = await api("/v1/disclosure/query", { grant_id: grant().grant_id, record_types: [$("rtype").value], where, limit: +$("lim").value });
+  if (q.custody === "operator") {
+    $("qout").innerHTML = `<p class="muted">${q.count} sealed record(s) match the structure of your query · access receipt <span class="mono">${esc(q.access_receipt.access_id)}</span> · token <span class="mono">${esc(q.token.statement.token_id)}</span></p>${HOSTED_NOTE}
+      <table><thead><tr><th>Record</th><th>When</th><th>Seal (envelope hash)</th><th>Pathway</th></tr></thead><tbody>
+      ${q.seals.map((r) => `<tr class="pick" data-id="${esc(r.envelope.record_id)}"><td class="mono">${esc(r.envelope.record_id)}</td><td>${esc(r.envelope.occurred_at.slice(0, 16))}</td><td class="mono">${esc(r.envelope_hash.slice(0, 24))}…</td><td class="muted">cites ${r.outbound_types.map(esc).join(", ") || "—"}</td></tr>`).join("")}</tbody></table>`;
+    document.querySelectorAll("#qout tr.pick").forEach((tr) => (tr.onclick = () => traceOf(tr.dataset.id)));
+    return;
+  }
+  $("qout").innerHTML = `<p class="muted">${q.count} record(s) · access receipt <span class="mono">${esc(q.access_receipt.access_id)}</span></p>
+    <table><thead><tr><th>Record</th><th>When</th><th>Disclosed</th><th>Withheld</th></tr></thead><tbody>
+    ${q.records.map((r) => `<tr class="pick" data-id="${esc(r.envelope.record_id)}"><td class="mono">${esc(r.envelope.record_id)}</td><td>${esc(r.envelope.occurred_at.slice(0, 16))}</td><td>${Object.entries(r.disclosed).map(([k, v]) => `${esc(k)}=<b>${esc(JSON.stringify(v.value))}</b>`).join(" · ")}</td><td>${r.withheld.length} field(s)</td></tr>`).join("")}</tbody></table>`;
+  document.querySelectorAll("#qout tr.pick").forEach((tr) => (tr.onclick = () => traceOf(tr.dataset.id)));
+});
+const traceOf = guard(async (id) => {
+  const t = await api(`/v1/records/${encodeURIComponent(id)}/trace?grant_id=${encodeURIComponent(grant().grant_id)}`);
+  $("trace").innerHTML = `<h2>Decision pathway</h2>${t.custody === "operator" ? HOSTED_NOTE : ""}${t.nodes.map((n) => `<div class="node ${n.disclosed ? "" : "withheld"}" style="margin-left:${n.relation === "root" ? 0 : 18}px">
+    <b>${esc(n.record_type)}</b> <span class="muted">${esc(n.relation)} · ${esc(n.occurred_at.slice(0, 16))}</span> ${n.disclosed ? badge(n.proof ? "verified" : "sealed") : badge("not_disclosed")}
+    <div class="mono muted">${esc(n.record_id)}</div>
+    ${n.disclosed && !n.proof ? `<span class="muted">authorised; content on the operator's node · seal ${esc(n.envelope_hash.slice(0, 16))}…</span>` : n.disclosed ? Object.entries(n.proof.disclosed).map(([k, v]) => `${esc(k)}=${esc(JSON.stringify(v.value))}`).join(" · ") : `<span class="muted">${esc(n.withheld_reason)}; signed envelope shown</span>`}
+    ${n.rules.length ? `<div>${n.rules.map((r) => `${esc(r.rule)} ${badge(r.result)} <span class="muted">${esc(r.detail)}</span>`).join("<br>")}</div>` : ""}</div>`).join("")}`;
+});
+const loadRegistry = guard(async () => {
+  const ops = await api("/v1/registry/operations");
+  $("t-registry").innerHTML = `<div class="card"><h2>Connected autonomous operations</h2><table><thead><tr><th>Operation</th><th>Operator</th><th>Industries</th><th>Custody</th><th>Autonomy</th><th>Frameworks</th><th>Records</th><th>Head</th></tr></thead><tbody>
+    ${ops.map((o) => `<tr><td><b>${esc(o.operation_id)}</b><br><span class="muted">${esc(o.name)}</span></td><td>${esc(o.operator_name)}</td><td>${(o.industries || [o.sector]).map((i) => esc(mapping.industries[i]?.title || i)).join(", ")}</td><td>${badge(o.custody || "control_plane")}${o.custody === "operator" ? `<br><span class="muted">seals only</span>` : ""}</td><td>${esc(o.autonomy_level)}</td><td>${o.frameworks.map(esc).join(", ")}</td><td>${o.records}</td><td class="mono">${esc(o.head.slice(0, 16))}…</td></tr>`).join("")}</tbody></table></div>`;
+});
+const LEVEL = { compliant: "Verified Compliant", audit_ready: "Live-Audit Ready" };
+const loadCert = guard(async () => {
+  const reg = me.kind === "regulator";
+  const op = reg ? grant()?.operation_id : $("op").value;
+  const [register, ev, vio] = await Promise.all([api("/v1/certificates"), op && me.kind !== "control_plane" ? api(`/v1/operations/${encodeURIComponent(op)}/certification`) : null, api("/v1/violations")]);
+  $("t-cert").innerHTML = `<div class="card"><h2>Certification register</h2>
+    <p class="muted">Operators on this register have signed the certification agreement: live query, selective disclosure, decision-pathway trace and unannounced audits; an evidence node reachable at all times (challenged by the control plane on a schedule); and non-disclosure of authorised evidence is a breach that revokes the certificate. Only an <b>active</b> certificate is in good standing. Per framework: <b>Live-Audit Ready</b>, regulators named can verify it live and without notice; <b>Verified Compliant</b>, every requirement is also met on the evidence, verified by a party that saw the content. Each status below was re-evaluated and signed just now.</p>
+    <table><thead><tr><th style="min-width:180px">Operator / operation</th><th>Status</th><th style="min-width:260px">Frameworks</th><th>Custody</th><th>Issued</th></tr></thead><tbody>
+    ${register.map((c) => `<tr><td><b>${esc(c.operator_name)}</b><br>${esc(c.operation_name)}<br><span class="mono muted">${esc(c.certificate_id)}</span>
+      <br><a href="/v1/public/certificates/${encodeURIComponent(c.certificate_id)}" target="_blank" rel="noopener"><img alt="certificate status badge" style="max-width:100%;margin-top:6px" src="/v1/public/certificates/${encodeURIComponent(c.certificate_id)}/badge.svg"></a></td>
+      <td>${badge(c.status)}${c.reasons.length ? `<br><span class="muted">${c.reasons.map(esc).join("<br>")}</span>` : ""}</td>
+      <td>${c.frameworks.map((f) => `${badge(f.level)} ${esc(f.title)}`).join("<br>")}</td><td>${badge(c.custody)}</td>
+      <td style="white-space:nowrap">${esc(c.issued_at.slice(0, 10))}<br><span class="muted">until ${esc(c.valid_until.slice(0, 10))}</span></td></tr>`).join("") || `<tr><td colspan="5" class="muted">No certificates yet.</td></tr>`}</tbody></table></div>
+    <div class="card"><h2>Violations of the certification agreement</h2>${vio.length ? `<table><thead><tr><th>When (UTC)</th><th>Operation</th><th>Kind</th><th>Detail</th><th>Resolution</th></tr></thead><tbody>
+      ${vio.map((v) => `<tr><td>${esc(v.at.slice(0, 19))}</td><td>${esc(v.operation_id)}<br><span class="mono muted">${esc(v.violation_id)}</span></td><td>${badge(v.kind === "custody" ? "fail" : "refused")} ${esc(v.kind)}</td><td class="muted">${esc(v.detail)}</td><td>${v.resolved_at ? `${esc(v.resolved_at.slice(0, 10))} by ${esc(v.resolved_by)}<br><span class="muted">${esc(v.resolution)}</span>` : badge("open")}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">None recorded.</p>`}</div>
+    ${ev ? `<div class="card"><h2>${esc(op)} — certification evaluation ${badge(ev.certifiable ? "passed" : "failed")}</h2>
+      <table><thead><tr><th>Criterion</th><th>Result</th><th>Detail</th></tr></thead><tbody>${ev.criteria.map((c) => `<tr><td>${esc(c.title)}</td><td>${badge(c.passed ? "passed" : "failed")}</td><td class="muted">${esc(c.detail)}</td></tr>`).join("")}</tbody></table>
+      <table style="margin-top:12px"><thead><tr><th>Framework</th><th>Level now</th><th>Auditable live by</th><th>Basis / why not higher</th></tr></thead><tbody>
+      ${ev.frameworks.map((f) => `<tr><td>${esc(f.title)}</td><td>${f.level ? badge(f.level) : badge("not_covered")}</td><td>${f.auditable_by.map((x) => esc(x.regulator_org)).join(", ") || "—"}</td><td class="muted">${esc(f.basis || "")}${f.reasons.map(esc).join("<br>")}</td></tr>`).join("")}</tbody></table>
+      ${me.kind === "operator" ? `<div class="bar" style="margin-top:12px"><button id="issue" class="primary" ${ev.certifiable ? "" : "disabled"}>Issue certificate from this evaluation</button>
+        <span class="muted">${ev.commitment ? `Commitment ${esc(ev.commitment.commitment_id)} on file.` : "Sign the access commitment first: <span class='mono'>qaapi operator commit</span> (it needs your signing key, which this page never holds)."}</span></div>` : ""}</div>` : ""}`;
+  if ($("issue")) $("issue").onclick = guard(async () => { await api(`/v1/operations/${encodeURIComponent(op)}/certificate`, {}); tab("cert"); });
+});
+const loadMap = guard(async () => {
+  const m = mapping, byFw = {};
+  m.requirements.forEach((r) => (byFw[r.framework] = (byFw[r.framework] || 0) + 1));
+  $("t-map").innerHTML = `<div class="kpis">${Object.entries(m.counts).map(([k, v]) => `<div class="kpi"><b>${v}</b><span>${esc(k.replaceAll("_", " "))}</span></div>`).join("")}</div>
+    <div class="card"><h2>Industry profiles</h2><table><thead><tr><th>Industry</th><th>Frameworks applied by default</th></tr></thead><tbody>
+    ${Object.entries(m.industries).map(([k, i]) => `<tr><td><b>${esc(i.title)}</b><br><span class="mono muted">${esc(k)}</span></td><td>${i.frameworks.map((f) => esc(m.frameworks[f]?.title || f)).join("; ")}</td></tr>`).join("")}</tbody></table></div>
+    <div class="card"><h2>Frameworks</h2><table><thead><tr><th>Framework</th><th>Jurisdiction</th><th>Kind</th><th>Status</th><th>Requirements</th><th>Note</th></tr></thead><tbody>
+    ${Object.entries(m.frameworks).map(([k, f]) => `<tr><td><b>${esc(f.title)}</b></td><td>${esc(f.jurisdiction)}</td><td>${esc(f.kind)}</td><td>${esc(f.status)}</td><td>${byFw[k] || 0}</td><td class="muted">${esc(f.note || "")}</td></tr>`).join("")}</tbody></table>
+    <p class="muted">${esc(m.disclaimer)}</p></div>`;
+});
+const loadLog = guard(async () => {
+  const [log, v] = await Promise.all([api("/v1/access-log?limit=200"), api("/v1/access-log/verify")]);
+  $("t-log").innerHTML = `<div class="card"><h2>Access transparency log ${badge(v.valid ? "verified" : "fail")} <span class="muted">whole chain of ${v.entries} signed entries checked; ${log.length} concern you</span></h2>
+    <p class="muted">${me.kind === "operator" ? "Every access to your evidence: who, under which grant, what was disclosed." : "Your organisation's accesses, as the operator sees them."}</p>
+    <table><thead><tr><th>When (UTC)</th><th>Requester</th><th>Action</th><th>Outcome</th><th>Detail</th></tr></thead><tbody>
+    ${log.map((e) => `<tr><td>${esc(e.at.slice(0, 19))}</td><td>${esc(e.actor)}<br><span class="muted">${esc(e.requester_org)}</span></td><td>${esc(e.action)}</td><td>${badge(e.outcome)}</td>
+      <td class="muted">${esc(e.detail.grant_id || "")} ${e.detail.reason ? "— " + esc(e.detail.reason) : ""}${e.detail.disclosed ? ` — ${e.detail.disclosed.length} record(s) disclosed` : ""}${e.detail.audit_id ? ` — audit ${esc(e.detail.audit_id)}, ${e.detail.findings} finding(s)` : ""}</td></tr>`).join("")}</tbody></table></div>`;
+});
+$("key").addEventListener("keydown", (e) => { if (e.key === "Enter") $("connect").click(); });
+</script>
+</body>
+</html>
